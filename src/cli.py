@@ -103,14 +103,22 @@ def search(
     "--model",
     help="Override LLM model",
 )
+@click.option(
+    "-l",
+    "--language",
+    type=click.Choice(["zh", "en"]),
+    default=None,
+    help="Summary language (zh=Chinese, en=English)",
+)
 def digest(
     query: str,
     max_results: int,
     output: str | None,
     model: str | None,
+    language: str | None,
 ) -> None:
     """Generate LLM summaries for arXiv papers."""
-    asyncio.run(_digest_async(query, max_results, output, model))
+    asyncio.run(_digest_async(query, max_results, output, model, language))
 
 
 async def _search_async(
@@ -187,6 +195,7 @@ async def _digest_async(
     max_results: int,
     output: str | None,
     model: str | None,
+    language: str | None,
 ) -> None:
     """Generate LLM summaries for papers."""
     start_time = time.time()
@@ -199,12 +208,16 @@ async def _digest_async(
         config = LLMConfig()
         if model:
             config.model = model
+        if language is not None:
+            config.summary_language = language
 
         llm = LLMClient(config)
         arxiv = ArxivClient()
 
+        language_name = config.ALLOWED_LANGUAGES.get(config.summary_language, config.summary_language)
         click.echo(f"Fetching papers for: {query}")
         click.echo(f"Using model: {config.model} (budget: ${config.max_cost_per_paper:.4f}/paper)")
+        click.echo(f"Summary language: {language_name}")
 
         papers = await arxiv.search_all(query, max_results=max_results)
         papers = [p for p in papers if not p.is_withdrawn]
