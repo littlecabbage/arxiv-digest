@@ -40,6 +40,23 @@ Abstract: {abstract}
 Respond with ONLY the summary, no preamble."""
 
 
+def _build_summary_system_prompt(language: str) -> str:
+    """Build system prompt with language-specific instruction.
+
+    Args:
+        language: Language code ('zh' or 'en')
+
+    Returns:
+        System prompt with language instruction appended
+    """
+    base_prompt = SUMMARY_SYSTEM_PROMPT
+    if language == "zh":
+        return base_prompt + "\nWrite the summary in Chinese."
+    elif language == "en":
+        return base_prompt + "\nWrite the summary in English."
+    return base_prompt
+
+
 @dataclass
 class Usage:
     """Token usage and cost."""
@@ -65,6 +82,7 @@ class LLMClient:
 
     def __init__(self, config: LLMConfig | None = None):
         self.config = config or LLMConfig()
+        self.language = self.config.summary_language
 
     def _pricing(self) -> dict[str, float]:
         return MODEL_PRICING.get(
@@ -139,6 +157,17 @@ class LLMClient:
 
                         data = await resp.json()
                         content = data["choices"][0]["message"]["content"]
+                        # Handle thinking tags (MiniMax forces thinking mode by default;
+                        # the actual response lives inside the thinking tags)
+                        if "<think>" in content:
+                            end_tag = content.find("</think>")
+                            if end_tag != -1:
+                                thinking = content[len("<think>"):end_tag].strip()
+                                after = content[end_tag + len("</think>"):].strip()
+                                # Use post-thinking if present, otherwise use thinking
+                                content = after if after else thinking
+                            else:
+                                content = content.replace("<think>", "").strip()
                         usage_data = data.get("usage", {})
 
                         prompt_tokens = usage_data.get("prompt_tokens", len(str(messages)) // 4)
@@ -177,7 +206,7 @@ class LLMClient:
 
         authors = paper.get("authors", [])
         messages = [
-            {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
+            {"role": "system", "content": _build_summary_system_prompt(self.language)},
             {
                 "role": "user",
                 "content": SUMMARY_USER_PROMPT.format(
@@ -188,7 +217,8 @@ class LLMClient:
             },
         ]
 
-        summary, usage = await self.complete(messages, max_tokens=150)
+        # Increase tokens for models that include thinking in output
+        summary, usage = await self.complete(messages, max_tokens=400)
         confidence = self._validate_metadata(summary, authors, paper.get("submitted_date", ""))
 
         return SummaryResult(
