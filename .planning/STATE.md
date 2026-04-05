@@ -78,7 +78,8 @@ Phase 3: Email Distribution (1-2 weeks + 5-10 days DNS prep)
 ### Accumulated Context
 
 **Technology Decisions Locked:**
-- Python 3.10+ LTS (standard library first)
+- Python 3.11+ (core language)
+- uv (package manager - fast, Astral)
 - Click 8.x+ (CLI framework - lightweight, POSIX-compliant)
 - OpenAI-format API client (Anthropic SDK via OpenAI compatibility layer)
 - yagmail 0.15.x+ (SMTP email delivery - simplified)

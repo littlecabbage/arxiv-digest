@@ -58,6 +58,7 @@ Fetch papers from arXiv API with CLI foundation and strict rate limiting; enable
 ## Tech Stack
 
 - **Language:** Python 3.11+
+- **Package Manager:** uv (fast, Astral)
 - **CLI Framework:** Click 8.x+
 - **HTTP:** aiohttp (async)
 - **Rate Limiting:** asyncio.Semaphore + forced delays
@@ -83,7 +84,21 @@ Fetch papers from arXiv API with CLI foundation and strict rate limiting; enable
 
 **Action:**
 ```bash
-# Create pyproject.toml
+# Initialize uv project
+uv init --name arxiv-digest
+
+# Add dependencies
+uv add click aiohttp structlog yagmail
+
+# Add dev dependencies
+uv add --dev pytest pytest-asyncio
+
+# Install for development
+uv sync
+```
+
+Or use `pyproject.toml` directly:
+```toml
 [project]
 name = "arxiv-digest"
 version = "0.1.0"
@@ -98,9 +113,11 @@ dependencies = [
 [project.scripts]
 arxiv-digest = "src.cli:main"
 
-[build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+[tool.uv]
+dev-dependencies = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
 ```
 
 Create directory structure:
@@ -549,8 +566,8 @@ cat /tmp/test.json | python -m json.tool
 
 ## Verification Checklist
 
-- [ ] `pip install -e .` succeeds
-- [ ] `arxiv-digest --help` displays CLI
+- [ ] `uv sync` succeeds
+- [ ] `uv run arxiv-digest --help` displays CLI
 - [ ] Rate limiting enforced (3s between requests)
 - [ ] 50 API calls complete without 429 errors
 - [ ] Pagination handles 100+ results
