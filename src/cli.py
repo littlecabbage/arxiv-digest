@@ -12,6 +12,8 @@ import structlog
 
 from src.arxiv.client import ArxivClient
 from src.arxiv.parser import ArxivParser
+from src.config import LLMConfig
+from src.config import LLMConfig
 from src.llm.client import LLMClient, generate_summaries_concurrent
 from src.output.formatter import format_digest
 
@@ -194,14 +196,15 @@ async def _digest_async(
             click.echo("Error: --max must be positive", err=True)
             raise SystemExit(1)
 
-        llm = LLMClient()
+        config = LLMConfig()
         if model:
-            llm.config.model = model
+            config.model = model
 
+        llm = LLMClient(config)
         arxiv = ArxivClient()
 
         click.echo(f"Fetching papers for: {query}")
-        click.echo(f"Using model: {llm.config.model}")
+        click.echo(f"Using model: {config.model} (budget: ${config.max_cost_per_paper:.4f}/paper)")
 
         papers = await arxiv.search_all(query, max_results=max_results)
         papers = [p for p in papers if not p.is_withdrawn]
@@ -210,13 +213,13 @@ async def _digest_async(
             click.echo("No papers found.")
             return
 
-        click.echo(f"Found {len(papers)} papers. Generating summaries (concurrent)...\n")
+        click.echo(f"Found {len(papers)} papers. Generating summaries (concurrent, max {config.max_concurrent})...\n")
 
         paper_dicts = [p.to_dict() for p in papers]
-        results = await generate_summaries_concurrent(paper_dicts, llm, max_concurrent=5)
+        results = await generate_summaries_concurrent(paper_dicts, llm)
 
         for r in results:
-            status = click.style("✓", fg="green") if r.confidence > 0 else click.style("⚠", fg="yellow")
+            status = click.style("✓", fg="green") if r.confidence >= 0.8 else click.style("⚠", fg="yellow")
             click.echo(f"  {status} {r.title[:60]}... (${r.usage.cost:.6f})")
 
         digest_md = format_digest(results, query)

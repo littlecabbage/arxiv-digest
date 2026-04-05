@@ -25,7 +25,7 @@ class TestLLMConfig:
         """Default config reads from environment."""
         config = LLMConfig()
         assert config.base_url == "https://api.openai.com/v1"
-        assert config.model == "gpt-4o-mini"
+        assert config.model == "claude-3-haiku"
 
     def test_custom_config(self):
         """Custom config overrides defaults."""
@@ -139,11 +139,11 @@ class TestLLMClient:
         assert confidence == 0.8
 
     def test_validate_metadata_year_match(self):
-        """Year match increases confidence to 1.0."""
+        """Year match increases confidence to 0.9."""
         confidence = LLMClient._validate_metadata(
             "This 2024 paper proposes X", ["Author One"], "2024-04-01"
         )
-        assert confidence == 1.0
+        assert confidence == 0.9
 
     def test_validate_metadata_no_authors(self):
         """No authors returns 1.0."""

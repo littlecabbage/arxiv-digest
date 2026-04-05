@@ -10,6 +10,8 @@ Requires-Dist: click>=8.0
 Requires-Dist: aiohttp>=3.9
 Requires-Dist: structlog>=23.0
 Requires-Dist: yagmail>=0.15
+Requires-Dist: python-dotenv>=1.0
+Requires-Dist: rapidfuzz>=3.0
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0; extra == "dev"
 Requires-Dist: pytest-asyncio>=0.23; extra == "dev"

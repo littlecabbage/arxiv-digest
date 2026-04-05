@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
 import structlog
 
+from rapidfuzz import fuzz
+
+from src.config import LLMConfig
+
 logger = structlog.get_logger()
 
-# Model pricing per 1M tokens
+# Model pricing per 1M tokens (USD)
 MODEL_PRICING = {
     "gpt-4o-mini": {"input": 0.15, "output": 0.60},
     "gpt-4o": {"input": 2.50, "output": 10.00},
@@ -38,15 +41,6 @@ Respond with ONLY the summary, no preamble."""
 
 
 @dataclass
-class LLMConfig:
-    """LLM configuration."""
-
-    base_url: str = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
-    api_key: str = os.getenv("LLM_API_KEY", "")
-    model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
-
-
-@dataclass
 class Usage:
     """Token usage and cost."""
 
@@ -67,32 +61,34 @@ class SummaryResult:
 
 
 class LLMClient:
-    """OpenAI-compatible LLM client with retries and cost tracking."""
+    """OpenAI-compatible LLM client with retries, budget enforcement, and cost tracking."""
 
-    def __init__(
-        self,
-        config: LLMConfig | None = None,
-        max_retries: int = 3,
-        timeout: float = 60.0,
-    ):
+    def __init__(self, config: LLMConfig | None = None):
         self.config = config or LLMConfig()
-        self.max_retries = max_retries
-        self.timeout = timeout
 
     def _pricing(self) -> dict[str, float]:
-        """Get pricing for current model."""
         return MODEL_PRICING.get(
             self.config.model,
             {"input": 0.50, "output": 1.50},
         )
 
     def _compute_cost(self, prompt_tokens: int, completion_tokens: int) -> float:
-        """Compute cost from token usage."""
         p = self._pricing()
         return (
             (prompt_tokens / 1_000_000) * p["input"]
             + (completion_tokens / 1_000_000) * p["output"]
         )
+
+    def _enforce_budget(self, cost: float) -> None:
+        """Reject if cost exceeds per-paper budget.
+
+        Raises BudgetExceeded if cost > max_cost_per_paper.
+        """
+        if cost > self.config.max_cost_per_paper:
+            raise RuntimeError(
+                f"Estimated cost ${cost:.6f} exceeds budget "
+                f"${self.config.max_cost_per_paper:.4f}/paper."
+            )
 
     async def complete(
         self,
@@ -101,16 +97,12 @@ class LLMClient:
     ) -> tuple[str, Usage]:
         """Call LLM with messages format.
 
-        Args:
-            messages: List of {"role": "system"|"user"|"assistant", "content": "..."}
-            max_tokens: Maximum tokens in response
-
-        Returns:
-            (response_text, Usage)
+        Raises:
+            RuntimeError: if API key missing, API error, or budget exceeded.
         """
         if not self.config.api_key:
             raise RuntimeError(
-                "LLM_API_KEY not set. Configure via .env or environment variable."
+                "LLM_API_KEY not set. Configure via .env or environment."
             )
 
         headers = {
@@ -125,11 +117,10 @@ class LLMClient:
         }
 
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
-        timeout = aiohttp.ClientTimeout(total=self.timeout)
+        timeout = aiohttp.ClientTimeout(total=60)
 
         last_error: Exception | None = None
-
-        for attempt in range(self.max_retries):
+        for attempt in range(3):
             try:
                 async with aiohttp.ClientSession() as session:
                     async with session.post(
@@ -138,61 +129,44 @@ class LLMClient:
                         if resp.status == 429:
                             retry_after = float(resp.headers.get("Retry-After", "2"))
                             wait = retry_after * (attempt + 1)
-                            logger.warning(
-                                "llm_rate_limited",
-                                attempt=attempt + 1,
-                                wait=wait,
-                            )
+                            logger.warning("llm_rate_limited", attempt=attempt + 1, wait=wait)
                             await asyncio.sleep(wait)
                             continue
 
                         if resp.status != 200:
                             text = await resp.text()
-                            raise RuntimeError(
-                                f"LLM API error: HTTP {resp.status} - {text[:300]}"
-                            )
+                            raise RuntimeError(f"LLM API error: HTTP {resp.status} - {text[:300]}")
 
                         data = await resp.json()
                         content = data["choices"][0]["message"]["content"]
                         usage_data = data.get("usage", {})
 
-                        prompt_tokens = usage_data.get(
-                            "prompt_tokens", len(str(messages)) // 4
-                        )
-                        completion_tokens = usage_data.get(
-                            "completion_tokens", len(content) // 4
-                        )
+                        prompt_tokens = usage_data.get("prompt_tokens", len(str(messages)) // 4)
+                        completion_tokens = usage_data.get("completion_tokens", len(content) // 4)
                         cost = self._compute_cost(prompt_tokens, completion_tokens)
+
+                        self._enforce_budget(cost)
 
                         return content, Usage(prompt_tokens, completion_tokens, cost)
 
             except aiohttp.ClientError as e:
                 last_error = e
-                if attempt < self.max_retries - 1:
+                if attempt < 2:
                     wait = 2 ** attempt
-                    logger.warning(
-                        "llm_network_error",
-                        attempt=attempt + 1,
-                        error=str(e),
-                        retry_in=wait,
-                    )
+                    logger.warning("llm_network_error", attempt=attempt + 1, wait=wait)
                     await asyncio.sleep(wait)
                     continue
 
-        raise RuntimeError(
-            f"LLM failed after {self.max_retries} retries: {last_error}"
-        )
+        raise RuntimeError(f"LLM failed after 3 retries: {last_error}")
 
     async def summarize(self, paper: dict[str, Any]) -> SummaryResult:
         """Summarize a single paper with metadata validation.
 
-        Returns SummaryResult with summary text, confidence, and cost.
+        Gracefully degrades for missing/short abstracts (no LLM call).
         """
         abstract = paper.get("abstract", "")
-
-        # Graceful degradation for missing abstracts
         if not abstract or len(abstract) < 50:
-            url = paper.get("url", "No abstract available.")
+            url = paper.get("url", "")
             return SummaryResult(
                 paper_id=paper.get("id", "unknown"),
                 title=paper.get("title", "Unknown"),
@@ -202,23 +176,19 @@ class LLMClient:
             )
 
         authors = paper.get("authors", [])
-        authors_str = ", ".join(authors)
-
         messages = [
             {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": SUMMARY_USER_PROMPT.format(
                     title=paper.get("title", ""),
-                    authors=authors_str,
+                    authors=", ".join(authors),
                     abstract=abstract[:2000],
                 ),
             },
         ]
 
         summary, usage = await self.complete(messages, max_tokens=150)
-
-        # Metadata validation: check if LLM hallucinated authors/dates
         confidence = self._validate_metadata(summary, authors, paper.get("submitted_date", ""))
 
         return SummaryResult(
@@ -235,26 +205,33 @@ class LLMClient:
         authors: list[str],
         submitted_date: str,
     ) -> float:
-        """Validate LLM output against known metadata.
+        """Validate LLM output against known metadata via fuzzy matching.
 
-        Returns confidence score (0.0 - 1.0).
+        D-08: Fuzzy match author names (>80% threshold) to detect hallucination.
+        D-09: Lock submission_date from arXiv (never from LLM).
         """
         if not authors:
             return 1.0
 
-        # Check if author surnames appear in summary (LLM might cite them)
-        # This is optional - not all summaries mention authors
-        author_surnames = [a.split()[-1] for a in authors if a.strip()]
-        surname_hits = sum(1 for s in author_surnames if s in summary)
+        # Fuzzy match: check if any arXiv author name partially matches summary
+        summary_lower = summary.lower()
+        high_match_count = sum(
+            1 for author in authors
+            if fuzz.partial_ratio(author.lower(), summary_lower) > 80
+        )
 
-        # Low penalty for author mentions not appearing (not required)
-        # High penalty if date in summary doesn't match (hallucination risk)
-        confidence = 0.8  # base confidence
+        # Base confidence 0.8
+        # +0.1 per matched author (summary cites sources, suggests authenticity)
+        confidence = 0.8
+        if high_match_count > 0:
+            confidence = min(0.8 + 0.1 * high_match_count, 1.0)
 
+        # D-09: Verify year consistency with arXiv submission_date
         if submitted_date:
             year = submitted_date[:4]
-            if year in summary:
-                confidence = min(confidence + 0.2, 1.0)
+            if year in summary_lower:
+                confidence = min(confidence + 0.1, 1.0)
+            # If year absent, no penalty — summaries don't always cite dates
 
         return confidence
 
@@ -262,23 +239,22 @@ class LLMClient:
 async def generate_summaries_concurrent(
     papers: list[dict[str, Any]],
     llm: LLMClient,
-    max_concurrent: int = 5,
 ) -> list[SummaryResult]:
-    """Summarize papers with bounded concurrency.
+    """Summarize papers with bounded concurrency from config.
 
     Args:
         papers: List of paper dicts
         llm: LLMClient instance
-        max_concurrent: Maximum parallel LLM calls
 
     Returns:
         List of SummaryResult in same order as papers
     """
+    max_concurrent = llm.config.max_concurrent
     semaphore = asyncio.Semaphore(max_concurrent)
 
-    async def _limited_summarize(paper: dict) -> SummaryResult:
+    async def _limited(paper: dict) -> SummaryResult:
         async with semaphore:
             return await llm.summarize(paper)
 
-    tasks = [_limited_summarize(p) for p in papers]
+    tasks = [_limited(p) for p in papers]
     return await asyncio.gather(*tasks, return_exceptions=False)

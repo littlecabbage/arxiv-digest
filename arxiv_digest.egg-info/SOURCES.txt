@@ -7,9 +7,15 @@ arxiv_digest.egg-info/requires.txt
 arxiv_digest.egg-info/top_level.txt
 src/__init__.py
 src/cli.py
+src/config.py
 src/arxiv/__init__.py
 src/arxiv/client.py
 src/arxiv/parser.py
+src/llm/__init__.py
+src/llm/client.py
+src/output/__init__.py
+src/output/formatter.py
 src/types/__init__.py
 src/types/paper.py
 tests/test_arxiv_client.py
+tests/test_phase2_llm.py
