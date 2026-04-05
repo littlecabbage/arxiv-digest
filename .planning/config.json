@@ -34,5 +34,6 @@
   "phase_naming": "sequential",
   "agent_skills": {},
   "mode": "yolo",
-  "granularity": "coarse"
+  "granularity": "coarse",
+  "response_language": "zh-cn"
 }
