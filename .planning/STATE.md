@@ -19,6 +19,8 @@ progress:
 **Current Phase:** 02
 **Overall Progress:** 0% (Roadmap approved, awaiting plan decomposition)
 
+Last activity: 2026-04-05 - Completed quick task 260405-wmr: 添加一个摘要语言设置，默认为中文
+
 ---
 
 ## Project Reference
@@ -157,6 +159,16 @@ Phase 3: Email Distribution (1-2 weeks + 5-10 days DNS prep)
 ### Critical Blockers (Prevent Execution)
 
 None currently. Roadmap complete, all dependencies mapped, tech stack locked.
+
+---
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260405-wmr | 添加一个摘要语言设置，默认为中文 | 2026-04-05 | c671eab | [260405-wmr-add-summary-language](./quick/260405-wmr-add-summary-language/) |
+
+---
 
 ### High-Impact Risks
 
