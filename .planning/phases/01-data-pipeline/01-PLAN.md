@@ -1,7 +1,8 @@
-# Phase 1: Data Pipeline – Plan
+# Phase 1: Data Pipeline – Plan (Python)
 
 **Phase:** 1  
 **Name:** Data Pipeline – Fetch papers from arXiv API with CLI foundation and strict rate limiting  
+**Language:** Python 3.11+  
 **Created:** 2026-04-05  
 **Status:** Ready to execute
 
@@ -13,13 +14,25 @@
 wave: 1
 depends_on: []
 files_modified:
-  - src/cli.ts
-  - src/arxiv/client.ts
-  - src/arxiv/parser.ts
-  - src/types/paper.ts
-  - src/config.ts
-  - package.json
+  - pyproject.toml
+  - src/cli.py
+  - src/arxiv/client.py
+  - src/arxiv/parser.py
+  - src/types/paper.py
+  - src/config.py
 autonomous: true
+requirements_addressed:
+  - FUNC-001: CLI argument parsing
+  - FUNC-002: arXiv API integration
+  - FUNC-003: Retrieve metadata
+  - FUNC-004: Rate limiting
+  - FUNC-005: Pagination
+  - FUNC-006: Error handling
+  - FUNC-007: JSON output
+  - FUNC-008: Validation
+  - NFUNC-001: <30s fetch
+  - NFUNC-002: Zero concurrency
+  - NFUNC-003: UTC ISO8601
 ```
 
 ---
@@ -35,10 +48,22 @@ Fetch papers from arXiv API with CLI foundation and strict rate limiting; enable
 1. ✓ User runs `arxiv-digest search --query "machine learning" --days 7 --max 10` and fetches papers error-free in < 30 seconds
 2. ✓ CLI handles pagination correctly; fetching 100+ papers from a high-volume category produces no data loss
 3. ✓ Zero 429 rate limit errors over 50 consecutive API calls; backoff is smooth and transparent
-4. ✓ All dates stored in ISO8601 UTC format; verified by inspection of JSON output
-5. ✓ Withdrawn papers correctly identified via API flag and marked or skipped
-6. ✓ JSON schema is valid and matches documented Paper interface
+4. ✓ All dates stored in ISO8601 UTC format
+5. ✓ Withdrawn papers correctly identified and marked or skipped
+6. ✓ JSON schema is valid and matches Paper dataclass
 7. ✓ Terminal output shows paper count, elapsed time, and warnings
+
+---
+
+## Tech Stack
+
+- **Language:** Python 3.11+
+- **CLI Framework:** Click 8.x+
+- **HTTP:** aiohttp (async)
+- **Rate Limiting:** asyncio.Semaphore + forced delays
+- **Logging:** structlog
+- **Data:** dataclasses + json
+- **Testing:** pytest + pytest-asyncio
 
 ---
 
@@ -46,694 +71,494 @@ Fetch papers from arXiv API with CLI foundation and strict rate limiting; enable
 
 ### Task 1.1: Project Scaffolding & Dependencies
 
-**Objective:** Initialize Node.js/TypeScript project with all dependencies locked.
+**Objective:** Initialize Python project with pyproject.toml and all dependencies.
 
 **Wave:** 1
 
 **Acceptance Criteria:**
-- `package.json` contains all locked dependencies: commander@14.0.3+, typescript@5.x+, esbuild, tsx, dotenv, p-queue, pino
-- `tsconfig.json` configured for Node.js 20+ with strict mode enabled
-- `src/` directory created with TypeScript compiler targets ES2020
-- All dependencies install without peer warnings or conflicts
-- `npm run build` compiles TypeScript to `dist/` without errors
-- `npm run dev` runs via tsx without rebuilding on each invocation
-
-**Read First:**
-- None (new project)
+- `pyproject.toml` contains: click>=8.0, aiohttp>=3.9, structlog>=23.0, yagmail>=0.15
+- `src/` directory structure created
+- `pip install -e .` installs package successfully
+- `arxiv-digest --help` displays CLI help
 
 **Action:**
-1. Initialize git repository (already done in setup)
-2. Create `package.json` with:
-   ```json
-   {
-     "name": "arxiv-digest",
-     "version": "0.1.0",
-     "type": "module",
-     "main": "dist/index.js",
-     "bin": {
-       "arxiv-digest": "dist/cli.js"
-     },
-     "scripts": {
-       "build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --outfile=dist/cli.js",
-       "dev": "tsx src/cli.ts",
-       "test": "echo 'Tests pending'"
-     },
-     "dependencies": {
-       "commander": "^14.0.3",
-       "@anthropic-ai/sdk": "^0.82.0",
-       "nodemailer": "^6.9.7",
-       "dotenv": "^17.4.0",
-       "p-queue": "^7.4.1",
-       "pino": "^10.3.1"
-     },
-     "devDependencies": {
-       "typescript": "^5.4.5",
-       "@types/node": "^20.11.0",
-       "esbuild": "^0.20.0",
-       "tsx": "^4.7.0"
-     }
-   }
-   ```
-3. Create `tsconfig.json`:
-   ```json
-   {
-     "compilerOptions": {
-       "target": "ES2020",
-       "module": "ESNext",
-       "moduleResolution": "node",
-       "strict": true,
-       "esModuleInterop": true,
-       "skipLibCheck": true,
-       "forceConsistentCasingInFileNames": true,
-       "resolveJsonModule": true,
-       "declaration": true,
-       "outDir": "./dist",
-       "rootDir": "./src"
-     },
-     "include": ["src/**/*"],
-     "exclude": ["node_modules", "dist"]
-   }
-   ```
-4. Create `.gitignore`:
-   ```
-   node_modules/
-   dist/
-   .env
-   .env.local
-   *.log
-   ```
-5. Create `.env.example`:
-   ```
-   ANTHROPIC_API_KEY=
-   ```
-6. Run `npm install`
-7. Create `src/` directory structure:
-   ```
-   src/
-   ├── cli.ts
-   ├── index.ts
-   ├── config.ts
-   ├── types/
-   │   └── paper.ts
-   └── arxiv/
-       ├── client.ts
-       └── parser.ts
-   ```
+```bash
+# Create pyproject.toml
+[project]
+name = "arxiv-digest"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.0",
+    "aiohttp>=3.9",
+    "structlog>=23.0",
+    "yagmail>=0.15",
+]
 
-**Estimate:** 30 minutes
+[project.scripts]
+arxiv-digest = "src.cli:main"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+```
+
+Create directory structure:
+```
+src/
+├── __init__.py
+├── cli.py          # Click CLI entry point
+├── arxiv/
+│   ├── __init__.py
+│   ├── client.py   # aiohttp client with rate limiting
+│   └── parser.py   # Atom XML parser
+├── types/
+│   ├── __init__.py
+│   └── paper.py    # Paper dataclass
+└── config.py       # Environment/config loading
+```
 
 ---
 
-### Task 1.2: CLI Foundation with Commander.js
+### Task 1.2: CLI Foundation with Click
 
 **Objective:** Build CLI scaffold with `search` command, argument parsing, and help output.
 
 **Wave:** 1
 
 **Acceptance Criteria:**
-- `arxiv-digest search --help` displays available options (--query, --days, --max, --output)
-- `arxiv-digest search --query "test" --days 7 --max 5` parses all arguments correctly
-- Invalid arguments (e.g., `--max abc`) throw clear error message
-- Missing required `--query` flag triggers help with "Error: missing required option --query"
-- `--output` defaults to stdout (terminal table) when not specified
-- `npm run dev -- search --query "test" --max 1` executes without crashes
-
-**Read First:**
-- `src/cli.ts` (being created)
-- Commander.js documentation examples
+- `arxiv-digest search --help` displays: --query, --days, --max, --output
+- Missing `--query` triggers error "Missing option '--query'"
+- Invalid `--max` (non-numeric) throws "Invalid value for '--max'"
+- `arxiv-digest --version` shows "0.1.0"
 
 **Action:**
-1. Create `src/cli.ts`:
-   ```typescript
-   import { program } from 'commander';
-   import { searchCommand } from './commands/search.js';
+```python
+# src/cli.py
+import click
+import asyncio
+import structlog
+from src.arxiv.client import ArxivClient
+from src.arxiv.parser import ArxivParser
+from src.types.paper import Paper
 
-   program
-     .name('arxiv-digest')
-     .description('Fetch and summarize academic papers from arXiv')
-     .version('0.1.0');
+logger = structlog.get_logger()
 
-   program
-     .command('search')
-     .description('Search arXiv for papers')
-     .requiredOption('-q, --query <string>', 'Search query (e.g., "machine learning")')
-     .option('-d, --days <number>', 'Days back to search (default: 7)', '7')
-     .option('-m, --max <number>', 'Maximum papers to fetch (default: 10)', '10')
-     .option('-o, --output <path>', 'Save JSON output to file (optional)')
-     .action(searchCommand);
 
-   program.parse(process.argv);
-   ```
-2. Create `src/commands/search.ts` with basic structure:
-   ```typescript
-   export async function searchCommand(options: any) {
-     console.log(`Searching for: ${options.query}`);
-     console.log(`Days: ${options.days}, Max: ${options.max}`);
-     // To be implemented in Task 1.3+
-   }
-   ```
-3. Create `src/index.ts`:
-   ```typescript
-   export { searchCommand } from './commands/search.js';
-   ```
-4. Test: `npm run dev -- search --help` outputs help
-5. Test: `npm run dev -- search --query "test" --max 5` runs without error
-6. Test: `npm run dev -- search` (missing --query) throws "missing required option --query"
+@click.group()
+@click.version_option(version="0.1.0")
+def main():
+    """arXiv Paper Digest - Fetch and summarize academic papers."""
+    pass
 
-**Estimate:** 45 minutes
+
+@main.command()
+@click.option("-q", "--query", required=True, help="Search query (e.g., 'machine learning')")
+@click.option("-d", "--days", default=7, type=int, help="Days back to search (default: 7)")
+@click.option("-m", "--max", default=10, type=int, help="Maximum papers to fetch (default: 10)")
+@click.option("-o", "--output", type=click.Path(), help="Save JSON output to file")
+def search(query: str, days: int, max: int, output: str | None):
+    """Search arXiv for papers."""
+    asyncio.run(search_papers(query, days, max, output))
+
+
+async def search_papers(query: str, days: int, max: int, output: str | None):
+    """Execute arXiv search."""
+    import time
+    start_time = time.time()
+    
+    client = ArxivClient()
+    
+    try:
+        xml_response = await client.search(query, max_results=max)
+        papers = ArxivParser.parse(xml_response)
+        elapsed = time.time() - start_time
+        
+        # Format output
+        print(f"\nFetched {len(papers)} papers in {elapsed:.1f} seconds\n")
+        
+        for paper in papers:
+            status = "[WITHDRAWN] " if paper.is_withdrawn else ""
+            print(f"  • {status}{paper.title}")
+            print(f"    {', '.join(paper.authors[:2])}")
+            print(f"    {paper.submitted_date[:10]} | {paper.url}\n")
+        
+        if output:
+            import json
+            with open(output, "w", encoding="utf-8") as f:
+                json.dump([p.to_dict() for p in papers], f, indent=2, ensure_ascii=False)
+            print(f"Saved to {output}")
+            
+    except Exception as e:
+        logger.error("search_failed", error=str(e))
+        click.echo(f"Error: {e}", err=True)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ---
 
-### Task 1.3: arXiv API Client & Rate Limiting
+### Task 1.3: arXiv API Client with Rate Limiting
 
-**Objective:** Implement HTTP client with p-queue-based rate limiting (1 concurrent request, 3-second forced delay).
+**Objective:** Implement async HTTP client with asyncio.Semaphore rate limiting (1 concurrent, 3s delay).
 
 **Wave:** 1
 
 **Acceptance Criteria:**
-- `ArxivClient` class accepts query, submits to arXiv Atom API, returns parsed XML response
-- p-queue is initialized with `concurrency: 1` and `interval: 3000` (3-second between requests)
-- Rate limiter enforces delay: 50 sequential API calls take ~150+ seconds (not < 10 seconds)
-- Exponential backoff on 429: first retry at 2s, second at 4s, third at 8s (max 60s)
-- Circuit breaker: after 5 consecutive 429 errors in 60s, reject new requests for 5 minutes
-- Failed requests log retry attempt with timestamp
-- Network errors (connection timeout, DNS) are caught and logged
-- HTTP 200 response body is returned as string (XML to be parsed by separate module)
-
-**Read First:**
-- `p-queue` npm documentation
-- `node:fetch` API docs
-- arXiv API endpoint: https://export.arxiv.org/api/query
+- `ArxivClient.search()` returns XML string
+- asyncio.Semaphore enforces concurrency=1
+- 3-second delay enforced between requests (measured)
+- 429 response triggers exponential backoff: 2s → 4s → 8s (max 60s)
+- Circuit breaker: 5 consecutive 429s opens circuit for 5 minutes
 
 **Action:**
-1. Create `src/arxiv/client.ts`:
-   ```typescript
-   import PQueue from 'p-queue';
-   import pino from 'pino';
+```python
+# src/arxiv/client.py
+import asyncio
+import time
+from dataclasses import dataclass
+import structlog
 
-   const logger = pino();
+logger = structlog.get_logger()
 
-   interface ArxivClientOptions {
-     concurrency?: number;
-     delayMs?: number;
-   }
+ARXIV_API = "https://export.arxiv.org/api/query"
+REQUEST_DELAY = 3.0  # seconds between requests
 
-   export class ArxivClient {
-     private queue: PQueue;
-     private failureCount = 0;
-     private lastFailureTime = 0;
-     private circuitOpen = false;
-     private circuitOpenUntil = 0;
 
-     constructor(options: ArxivClientOptions = {}) {
-       this.queue = new PQueue({
-         concurrency: options.concurrency || 1,
-         interval: options.delayMs || 3000,
-         intervalCap: 1,
-       });
-     }
-
-     async search(query: string, params: {
-       start?: number;
-       max?: number;
-       sortBy?: string;
-       sortOrder?: string;
-     } = {}): Promise<string> {
-       // Check circuit breaker
-       if (this.circuitOpen && Date.now() < this.circuitOpenUntil) {
-         throw new Error(`Circuit breaker open; retry after ${Math.ceil((this.circuitOpenUntil - Date.now()) / 1000)}s`);
-       } else if (this.circuitOpen) {
-         this.circuitOpen = false;
-         this.failureCount = 0;
-       }
-
-       // Queue request with retry logic
-       return this.queue.add(() => this.fetchWithRetry(query, params));
-     }
-
-     private async fetchWithRetry(query: string, params: any, attempt = 0): Promise<string> {
-       const maxAttempts = 5;
-       const baseDelay = 2000;
-
-       try {
-         const url = new URL('https://export.arxiv.org/api/query');
-         url.searchParams.set('search_query', query);
-         url.searchParams.set('start', String(params.start || 0));
-         url.searchParams.set('max_results', String(params.max || 10));
-         url.searchParams.set('sortBy', params.sortBy || 'submittedDate');
-         url.searchParams.set('sortOrder', params.sortOrder || 'descending');
-
-         const response = await fetch(url.toString(), {
-           headers: { 'User-Agent': 'arxiv-digest/0.1.0' },
-           timeout: 30000,
-         });
-
-         if (response.status === 429) {
-           if (attempt < maxAttempts) {
-             const delayMs = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
-             logger.warn(`429 Rate Limited; retry ${attempt + 1}/${maxAttempts} after ${delayMs}ms`);
-             this.failureCount++;
-             this.lastFailureTime = Date.now();
-
-             if (this.failureCount >= 5) {
-               this.circuitOpen = true;
-               this.circuitOpenUntil = Date.now() + 300000; // 5 minutes
-               logger.error('Circuit breaker opened; too many rate limit errors');
-               throw new Error('Circuit breaker activated after 5 rate limit errors');
-             }
-
-             await new Promise(resolve => setTimeout(resolve, delayMs));
-             return this.fetchWithRetry(query, params, attempt + 1);
-           } else {
-             throw new Error(`Rate limited after ${maxAttempts} retries`);
-           }
-         }
-
-         if (!response.ok) {
-           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-         }
-
-         this.failureCount = 0;
-         return await response.text();
-       } catch (error) {
-         logger.error({ attempt, error }, 'Fetch error');
-         throw error;
-       }
-     }
-   }
-   ```
-2. Test circuit breaker: Trigger 5 consecutive 429s manually (mock) and verify requests are rejected
-3. Test retry backoff: Measure time for 3 retries (should be ~2s + 4s + 8s = 14s+ + initial delay)
-4. Test normal request: Single valid query returns XML string
-
-**Estimate:** 1 hour
+@dataclass
+class ArxivClient:
+    """Async arXiv API client with rate limiting."""
+    
+    concurrency: int = 1
+    delay_seconds: float = REQUEST_DELAY
+    
+    def __post_init__(self):
+        self._semaphore = asyncio.Semaphore(self.concurrency)
+        self._failure_count = 0
+        self._circuit_open_until = 0.0
+        self._last_request_time = 0.0
+    
+    async def search(
+        self,
+        query: str,
+        max_results: int = 10,
+        start: int = 0,
+    ) -> str:
+        """Search arXiv API with rate limiting."""
+        if time.time() < self._circuit_open_until:
+            raise RuntimeError(
+                f"Circuit breaker open. Retry after {int(self._circuit_open_until - time.time())}s"
+            )
+        
+        async with self._semaphore:
+            # Enforce minimum delay between requests
+            await self._enforce_delay()
+            
+            return await self._fetch_with_retry(query, max_results, start)
+    
+    async def _enforce_delay(self):
+        """Ensure minimum delay between API requests."""
+        elapsed = time.time() - self._last_request_time
+        if elapsed < self.delay_seconds:
+            await asyncio.sleep(self.delay_seconds - elapsed)
+        self._last_request_time = time.time()
+    
+    async def _fetch_with_retry(
+        self,
+        query: str,
+        max_results: int,
+        start: int,
+        attempt: int = 0,
+        max_attempts: int = 5,
+    ) -> str:
+        """Fetch with exponential backoff on 429."""
+        import aiohttp
+        
+        url = f"{ARXIV_API}?search_query={query}&start={start}&max_results={max_results}&sortBy=submittedDate&sortOrder=descending"
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+                    if resp.status == 429:
+                        return await self._handle_rate_limit(query, max_results, start, attempt)
+                    
+                    if resp.status != 200:
+                        raise RuntimeError(f"HTTP {resp.status}: {await resp.text()}")
+                    
+                    self._failure_count = 0
+                    return await resp.text()
+                    
+        except aiohttp.ClientError as e:
+            logger.error("fetch_error", attempt=attempt, error=str(e))
+            raise
+    
+    async def _handle_rate_limit(self, query, max_results, start, attempt):
+        """Handle 429 with exponential backoff."""
+        self._failure_count += 1
+        
+        if self._failure_count >= 5:
+            self._circuit_open_until = time.time() + 300
+            logger.error("circuit_breaker_opened")
+            raise RuntimeError("Too many rate limit errors. Circuit breaker activated.")
+        
+        delay = min(2 ** attempt + asyncio.get_event_loop().time() % 1, 60)
+        logger.warning("rate_limited", attempt=attempt + 1, retry_after=delay)
+        await asyncio.sleep(delay)
+        
+        return await self._fetch_with_retry(query, max_results, start, attempt + 1)
+    
+    async def search_all(self, query: str, max_results: int = 10) -> list[str]:
+        """Fetch all results, handling pagination automatically."""
+        all_xml = []
+        page_size = min(2000, max_results)
+        start = 0
+        
+        while len(all_xml) < max_results:
+            remaining = max_results - len(all_xml)
+            current_page = min(page_size, remaining)
+            
+            xml = await self.search(query, max_results=current_page, start=start)
+            all_xml.append(xml)
+            
+            # Check if more results available
+            if "total_results" in xml:
+                # arXiv returns all results in single response for small queries
+                break
+            
+            start += page_size
+            
+            if current_page < page_size:
+                break
+        
+        return all_xml
+```
 
 ---
 
 ### Task 1.4: arXiv XML Parser & Paper Model
 
-**Objective:** Parse Atom XML response into Paper objects with metadata validation.
+**Objective:** Parse Atom XML response into Paper dataclasses with metadata validation.
 
 **Wave:** 1
 
 **Acceptance Criteria:**
-- `ArxivParser.parseResponse(xmlString)` returns `Paper[]` array
-- Each Paper object has: `id`, `title`, `authors` (array), `abstract`, `submittedDate` (ISO8601 UTC), `url`, `isWithdrawn` (boolean), `version`
-- Dates are stored as ISO8601 UTC strings; no timezone conversions
-- Withdrawn status detected from arXiv metadata (presence of `<title>WITHDRAWN</title>` or `arxiv:withdrawn_date`)
-- Missing abstracts result in empty string (not null); downstream code handles gracefully
-- Special characters (accents, math symbols, CJK) are preserved in UTF-8 (not HTML-encoded in output)
-- Parser handles malformed XML gracefully (skip malformed entries, log warning)
-- Empty result set returns `[]` (not error)
-
-**Read First:**
-- arXiv Atom API response format (https://arxiv.org/api/help/intro)
-- `src/types/paper.ts` (being created)
+- `ArxivParser.parse(xml_string)` returns `list[Paper]`
+- Paper dataclass has: id, title, authors, abstract, submitted_date (ISO8601 UTC), url, is_withdrawn, version
+- Withdrawn papers detected (presence of "WITHDRAWN" in entry)
+- Special characters (UTF-8) preserved
+- Empty results return `[]`
 
 **Action:**
-1. Create `src/types/paper.ts`:
-   ```typescript
-   export interface Paper {
-     id: string; // arXiv ID (e.g., "2404.12345")
-     title: string;
-     authors: string[]; // ["Author One", "Author Two"]
-     abstract: string;
-     submittedDate: string; // ISO8601 UTC (e.g., "2026-04-05T14:23:00Z")
-     url: string; // https://arxiv.org/abs/{id}
-     isWithdrawn: boolean;
-     version: number; // v1, v2, etc.
-   }
-   ```
-2. Create `src/arxiv/parser.ts`:
-   ```typescript
-   import { Paper } from '../types/paper.js';
+```python
+# src/types/paper.py
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
 
-   export class ArxivParser {
-     static parseResponse(xmlString: string): Paper[] {
-       const papers: Paper[] = [];
 
-       try {
-         // Use DOMParser in a way compatible with Node.js
-         // Option A: Use xmldom (lightweight, pure JS)
-         // Option B: Use built-in XML parsing
-         // For now, simple regex-based parsing to avoid dependencies
+@dataclass
+class Paper:
+    """Represents an arXiv paper."""
+    
+    id: str                      # e.g., "2404.12345"
+    title: str
+    authors: list[str]
+    abstract: str
+    submitted_date: str          # ISO8601 UTC
+    url: str
+    is_withdrawn: bool = False
+    version: int = 1
+    
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "authors": self.authors,
+            "abstract": self.abstract,
+            "submitted_date": self.submitted_date,
+            "url": self.url,
+            "is_withdrawn": self.is_withdrawn,
+            "version": self.version,
+        }
 
-         const entryMatches = xmlString.matchAll(/<entry>([\s\S]*?)<\/entry>/g);
 
-         for (const match of entryMatches) {
-           const entry = match[1];
+# src/arxiv/parser.py
+import re
+from src.types.paper import Paper
 
-           // Extract fields via regex
-           const id = this.extractText(entry, /<id>.*\/abs\/([^<]+)<\/id>/);
-           const title = this.extractText(entry, /<title[^>]*>([\s\S]*?)<\/title>/).trim();
-           const abstract = this.extractText(entry, /<summary[^>]*>([\s\S]*?)<\/summary>/).trim();
-           const published = this.extractText(entry, /<published>([^<]+)<\/published>/);
-           const authors = this.extractAuthors(entry);
 
-           // Check withdrawn status
-           const isWithdrawn = entry.includes('WITHDRAWN') || entry.includes('arxiv:withdrawn_date');
-
-           // Determine version from id (2404.12345v2 → version 2, or default to 1)
-           const versionMatch = id.match(/v(\d+)$/);
-           const version = versionMatch ? parseInt(versionMatch[1], 10) : 1;
-
-           // Clean ID (remove version suffix for URL)
-           const cleanId = id.replace(/v\d+$/, '');
-
-           papers.push({
-             id: cleanId,
-             title,
-             authors,
-             abstract,
-             submittedDate: published, // Already in ISO8601 UTC from arXiv
-             url: `https://arxiv.org/abs/${cleanId}`,
-             isWithdrawn,
-             version,
-           });
-         }
-       } catch (error) {
-         console.error('Parse error:', error);
-       }
-
-       return papers;
-     }
-
-     private static extractText(html: string, regex: RegExp): string {
-       const match = html.match(regex);
-       return match ? match[1] : '';
-     }
-
-     private static extractAuthors(entry: string): string[] {
-       const authorMatches = entry.matchAll(/<author>\s*<name>([^<]+)<\/name>/g);
-       const authors: string[] = [];
-       for (const match of authorMatches) {
-         authors.push(match[1]);
-       }
-       return authors;
-     }
-   }
-   ```
-3. Test: Parse sample arXiv XML response (from API docs or captured real response)
-4. Test: Verify withdrawn detection works
-5. Test: Verify special characters are preserved
-6. Test: Empty result set returns `[]`
-
-**Estimate:** 1 hour
+class ArxivParser:
+    """Parse arXiv Atom XML responses."""
+    
+    ENTRY_PATTERN = re.compile(r"<entry>(.*?)</entry>", re.DOTALL)
+    TITLE_PATTERN = re.compile(r"<title[^>]*>(.*?)</title>", re.DOTALL)
+    SUMMARY_PATTERN = re.compile(r"<summary[^>]*>(.*?)</summary>", re.DOTALL)
+    ID_PATTERN = re.compile(r"<id>.*?/abs/([^<]+)</id>")
+    PUBLISHED_PATTERN = re.compile(r"<published>([^<]+)</published>")
+    AUTHOR_PATTERN = re.compile(r"<author>.*?<name>([^<]+)</name>", re.DOTALL)
+    WITHDRAWN_PATTERN = re.compile(r"WITHDRAWN", re.IGNORECASE)
+    
+    @classmethod
+    def parse(cls, xml_string: str) -> list[Paper]:
+        """Parse XML string into Paper objects."""
+        papers = []
+        
+        for entry_match in cls.ENTRY_PATTERN.finditer(xml_string):
+            entry = entry_match.group(1)
+            
+            try:
+                paper = cls._parse_entry(entry)
+                if paper:
+                    papers.append(paper)
+            except Exception as e:
+                import structlog
+                structlog.get_logger().warning("parse_entry_failed", error=str(e))
+        
+        return papers
+    
+    @classmethod
+    def _parse_entry(cls, entry: str) -> Paper | None:
+        """Parse single entry into Paper object."""
+        # Extract ID
+        id_match = cls.ID_PATTERN.search(entry)
+        if not id_match:
+            return None
+        raw_id = id_match.group(1)
+        
+        # Determine version from ID
+        version = 1
+        if "v" in raw_id:
+            parts = raw_id.split("v")
+            raw_id = parts[0]
+            try:
+                version = int(parts[-1])
+            except ValueError:
+                pass
+        
+        # Extract title (clean whitespace)
+        title = cls._clean_text(cls.TITLE_PATTERN.search(entry))
+        
+        # Extract abstract
+        abstract = cls._clean_text(cls.SUMMARY_PATTERN.search(entry))
+        
+        # Extract authors
+        authors = cls.AUTHOR_PATTERN.findall(entry)
+        
+        # Extract submitted date
+        submitted_date = cls.PUBLISHED_PATTERN.search(entry).group(1)
+        
+        # Check withdrawn status
+        is_withdrawn = bool(cls.WITHDRAWN_PATTERN.search(entry))
+        
+        return Paper(
+            id=raw_id,
+            title=title,
+            authors=authors,
+            abstract=abstract,
+            submitted_date=submitted_date,
+            url=f"https://arxiv.org/abs/{raw_id}",
+            is_withdrawn=is_withdrawn,
+            version=version,
+        )
+    
+    @staticmethod
+    def _clean_text(match) -> str:
+        """Extract and clean text from regex match."""
+        if not match:
+            return ""
+        text = match.group(1)
+        # Normalize whitespace
+        return " ".join(text.split())
+```
 
 ---
 
-### Task 1.5: Pagination & Data Validation
+### Task 1.5: Pagination & Validation
 
 **Objective:** Handle pagination for 100+ result sets; validate result count matches fetched count.
 
 **Wave:** 2
 
 **Acceptance Criteria:**
-- Pagination loop automatically fetches next 2000 results if query returns > 2000 matches
-- Loop respects 3-second delays between paginated requests (enforced by p-queue)
-- Result count matches expected count (validation check: `if (fetchedCount !== resultsExpected) log warning`)
-- For 100+ result queries, fetching all pages takes appropriate time (no data loss)
-- High-volume category test (e.g., cs.AI with 100+ papers/day) retrieves full set without gaps
-- Pagination stops when fewer results returned than requested (EOF detection)
-
-**Read First:**
-- `src/arxiv/client.ts` (completed in Task 1.3)
-- arXiv API pagination docs
+- Query with >2000 results triggers pagination loop
+- 100+ papers fetched without data loss
+- Validation: fetched_count matches expected or warning logged
+- Pagination respects 3-second delays
 
 **Action:**
-1. Update `src/arxiv/client.ts` to add pagination logic to `search()` method:
-   ```typescript
-   async searchAll(query: string, maxResults: number = 10): Promise<Paper[]> {
-     const allPapers: Paper[] = [];
-     const pageSize = 2000; // arXiv max results per request
-     let start = 0;
-
-     while (allPapers.length < maxResults) {
-       const remainingNeeded = maxResults - allPapers.length;
-       const currentPageSize = Math.min(pageSize, remainingNeeded);
-
-       const xmlResponse = await this.search(query, {
-         start,
-         max: currentPageSize,
-       });
-
-       const papers = ArxivParser.parseResponse(xmlResponse);
-
-       if (papers.length === 0) break; // EOF
-
-       allPapers.push(...papers);
-       start += currentPageSize;
-
-       if (papers.length < currentPageSize) break; // Fewer results than requested = EOF
-     }
-
-     return allPapers.slice(0, maxResults);
-   }
-   ```
-2. Test: Query with 100+ results (use high-volume category like cs.AI)
-3. Verify: All pages fetched, no gaps
-4. Verify: Pagination respects 3-second delays (measure time)
-5. Verify: Stops at maxResults (not < or >)
-
-**Estimate:** 45 minutes
+Update `src/arxiv/client.py` search_all method:
+```python
+async def search_all_paginated(self, query: str, max_results: int = 10) -> list[Paper]:
+    """Fetch all papers, handling pagination for large result sets."""
+    all_papers = []
+    page_size = 2000  # arXiv max per request
+    start = 0
+    
+    while len(all_papers) < max_results:
+        remaining = max_results - len(all_papers)
+        current_page = min(page_size, remaining)
+        
+        xml = await self.search(query, max_results=current_page, start=start)
+        papers = ArxivParser.parse(xml)
+        
+        if not papers:
+            break  # EOF
+        
+        all_papers.extend(papers)
+        
+        if len(papers) < current_page:
+            break  # Got fewer than requested = EOF
+        
+        start += page_size
+    
+    return all_papers[:max_results]
+```
 
 ---
 
-### Task 1.6: Terminal Output & JSON Export
+### Task 1.6: Integration Testing
 
-**Objective:** Format fetched papers as terminal table and optional JSON file output.
+**Objective:** End-to-end test of Phase 1 CLI.
 
 **Wave:** 2
 
 **Acceptance Criteria:**
-- Terminal output displays table with columns: Title, Authors, Date, URL, Status
-- Table is readable and aligned (use a simple ASCII table library or manual formatting)
-- JSON export (if `--output` flag used) writes valid JSON file with full Paper objects
-- JSON file is properly formatted (indented, valid UTF-8)
-- Output includes summary line: "Fetched 10 papers in 23 seconds"
-- Withdrawn papers show `[WITHDRAWN]` prefix or separate status
-- Special characters (UTF-8) render correctly in terminal
-
-**Read First:**
-- `src/types/paper.ts`
-- `src/arxiv/parser.ts`
+- `pip install -e .` succeeds
+- `arxiv-digest search --query "machine learning" --max 5` outputs papers
+- JSON export works: `--output /tmp/papers.json`
+- No crashes or unhandled exceptions
 
 **Action:**
-1. Update `src/commands/search.ts` to format output:
-   ```typescript
-   import { ArxivClient } from '../arxiv/client.js';
-   import { ArxivParser } from '../arxiv/parser.js';
-   import fs from 'fs/promises';
+```bash
+# Test basic search
+arxiv-digest search --query "machine learning" --max 3
 
-   export async function searchCommand(options: any) {
-     const startTime = Date.now();
-     const client = new ArxivClient();
+# Test help
+arxiv-digest --help
+arxiv-digest search --help
 
-     const query = options.query;
-     const days = parseInt(options.days, 10);
-     const maxResults = parseInt(options.max, 10);
-
-     // Search
-     const xmlResponse = await client.search(query, {
-       max: maxResults,
-     });
-
-     const papers = ArxivParser.parseResponse(xmlResponse);
-     const elapsedMs = Date.now() - startTime;
-
-     // Format table
-     console.log('\n' + formatTable(papers) + '\n');
-     console.log(`Fetched ${papers.length} papers in ${(elapsedMs / 1000).toFixed(1)} seconds\n`);
-
-     // Export JSON if requested
-     if (options.output) {
-       await fs.writeFile(options.output, JSON.stringify(papers, null, 2), 'utf-8');
-       console.log(`Saved to ${options.output}`);
-     }
-   }
-
-   function formatTable(papers: any[]): string {
-     const rows = papers.map(p => [
-       p.isWithdrawn ? `[WITHDRAWN] ${p.title}` : p.title,
-       p.authors.slice(0, 1).join(', '),
-       p.submittedDate.split('T')[0],
-       p.url,
-     ]);
-
-     // Simple ASCII table
-     const colWidths = [40, 20, 12, 30];
-     let table = '┌' + colWidths.map(w => '─'.repeat(w)).join('┬') + '┐\n';
-     table += '│ ' + ['Title', 'Author', 'Date', 'URL'].map((h, i) => h.padEnd(colWidths[i] - 1)).join('│ ') + '│\n';
-     table += '├' + colWidths.map(w => '─'.repeat(w)).join('┼') + '┤\n';
-
-     for (const row of rows) {
-       table += '│ ' + row.map((cell, i) => String(cell).slice(0, colWidths[i] - 1).padEnd(colWidths[i] - 1)).join('│ ') + '│\n';
-     }
-
-     table += '└' + colWidths.map(w => '─'.repeat(w)).join('┴') + '┘';
-     return table;
-   }
-   ```
-2. Test: `npm run dev -- search --query "test" --max 5` displays formatted table
-3. Test: `npm run dev -- search --query "test" --max 5 --output /tmp/test.json` creates valid JSON file
-4. Test: UTF-8 characters display correctly (use test query with accents or CJK)
-5. Test: Withdrawn papers show `[WITHDRAWN]` prefix
-
-**Estimate:** 45 minutes
-
----
-
-### Task 1.7: Error Handling & Validation
-
-**Objective:** Comprehensive error handling for API failures, invalid input, and edge cases.
-
-**Wave:** 2
-
-**Acceptance Criteria:**
-- Missing `--query` flag: clear "Error: missing required option --query" message
-- Invalid `--max` (non-numeric): error "max must be a number"
-- API timeout (> 30s): caught and logged; suggest retry
-- Empty search results: display "No papers found; try different query"
-- Malformed JSON export: prevented; file is never written if invalid
-- Network offline: caught and logged; suggest check connection
-- Date parsing errors: skipped with warning logged
-- UTF-8 encoding errors: logged and character replaced with ?
-
-**Read First:**
-- `src/commands/search.ts` (completed in Task 1.6)
-- `src/arxiv/client.ts` (completed in Task 1.3)
-
-**Action:**
-1. Add error handling to `searchCommand()`:
-   ```typescript
-   export async function searchCommand(options: any) {
-     try {
-       const maxResults = parseInt(options.max, 10);
-       if (isNaN(maxResults) || maxResults <= 0) {
-         console.error('Error: max must be a positive number');
-         process.exit(1);
-       }
-
-       const days = parseInt(options.days, 10);
-       if (isNaN(days) || days <= 0) {
-         console.error('Error: days must be a positive number');
-         process.exit(1);
-       }
-
-       // ... rest of search logic with try/catch
-     } catch (error) {
-       if (error instanceof Error) {
-         if (error.message.includes('timeout')) {
-           console.error('Error: Request timeout. Check your connection or try again.');
-         } else if (error.message.includes('ENOTFOUND')) {
-           console.error('Error: Network unreachable. Check your internet connection.');
-         } else if (error.message.includes('Circuit breaker')) {
-           console.error('Error: arXiv API rate limited. Wait 5 minutes before retrying.');
-         } else {
-           console.error(`Error: ${error.message}`);
-         }
-       }
-       process.exit(1);
-     }
-   }
-   ```
-2. Test each error case
-3. Verify error messages are helpful and actionable
-
-**Estimate:** 45 minutes
-
----
-
-### Task 1.8: Integration Testing & Manual QA
-
-**Objective:** End-to-end testing of Phase 1; verify all success criteria met.
-
-**Wave:** 2
-
-**Acceptance Criteria:**
-- `npm run build` compiles without errors
-- `npm run dev -- search --query "machine learning" --days 7 --max 10` completes in < 30 seconds
-- Output includes 10 papers (or fewer if < 10 exist)
-- No 429 errors in terminal output over 50 consecutive calls
-- JSON output file is valid and contains all 10 papers with correct schema
-- Withdrawn papers are correctly marked
-- Special characters (French accents, Greek symbols, CJK) preserved in output
-- Help text works: `npm run dev -- --help` and `npm run dev -- search --help`
-- Test with high-volume category (cs.AI, astro-ph.CO) to verify pagination
-- Rate limiting enforced: 10 API calls take ~30 seconds (enforcing 3s delays)
-
-**Read First:**
-- All code from Tasks 1.1–1.7
-
-**Action:**
-1. Compile: `npm run build` → verify success
-2. Run: `npm run dev -- search --query "machine learning" --max 5`
-3. Verify output format and paper count
-4. Check JSON export: `npm run dev -- search --query "machine learning" --max 5 --output /tmp/papers.json`
-5. Validate JSON: `cat /tmp/papers.json | jq .` (if jq available, else manual inspection)
-6. Test with withdrawn papers (search a query known to have withdrawn papers)
-7. Test pagination: `npm run dev -- search --query "deep learning" --max 105` (should fetch 105 papers across pagination)
-8. Measure timing: 50 consecutive API calls should enforce ~150+ second delay
-9. Test error cases: invalid --max, missing --query, offline network (simulate or skip if not testable)
-
-**Estimate:** 1 hour
+# Test JSON export
+arxiv-digest search --query "deep learning" --max 2 --output /tmp/test.json
+cat /tmp/test.json | python -m json.tool
+```
 
 ---
 
 ## Verification Checklist
 
-- [ ] Phase 1 goal: "Fetch papers from arXiv API with CLI foundation" — ✓ achieved
-- [ ] All 8 success criteria met
-- [ ] Zero 429 rate limit errors over test runs
-- [ ] Pagination tested with 100+ results
-- [ ] UTF-8 special characters preserved
-- [ ] JSON export valid and schema-correct
-- [ ] Terminal output readable and formatted
-- [ ] Withdrawn paper detection works
-- [ ] All task acceptance criteria verified
-
----
-
-## Risk Register
-
-| Risk | Mitigation | Status |
-|------|-----------|--------|
-| arXiv API down during testing | Use mock XML response for testing; retry with real API later | Mitigated |
-| p-queue behavior differs than expected | Test rate limiting empirically during Task 1.3 | Mitigated |
-| UTF-8 encoding issues | Test with accented, CJK, Greek character samples | Mitigated |
-| Pagination edge case (exactly 2000 results) | Test both 1999 and 2001 result sets | Mitigated |
-| Withdrawn paper API format changed | Check arXiv API docs during Task 1.4; adapt regex | Mitigated |
-
----
-
-## Must-Haves
-
-1. CLI command `arxiv-digest search` executes without crashing
-2. Rate limiting prevents more than 1 concurrent arXiv API request
-3. Pagination handles 100+ result sets
-4. All dates in ISO8601 UTC
-5. Withdrawn papers correctly identified
-6. JSON export valid and complete
-7. Terminal output displays papers in readable format
-
----
-
-## Waves & Dependencies
-
-**Wave 1 (Sequential, must complete before Wave 2):**
-- Task 1.1: Project Scaffolding
-- Task 1.2: CLI Foundation
-- Task 1.3: arXiv API Client & Rate Limiting
-- Task 1.4: XML Parser & Paper Model
-
-**Wave 2 (Can run in parallel, after Wave 1):**
-- Task 1.5: Pagination
-- Task 1.6: Terminal Output & JSON Export
-- Task 1.7: Error Handling
-- Task 1.8: Integration Testing
+- [ ] `pip install -e .` succeeds
+- [ ] `arxiv-digest --help` displays CLI
+- [ ] Rate limiting enforced (3s between requests)
+- [ ] 50 API calls complete without 429 errors
+- [ ] Pagination handles 100+ results
+- [ ] JSON export valid
+- [ ] Withdrawn papers marked
 
 ---
 
 **Plan created:** 2026-04-05  
-**Estimated duration:** 6–8 hours (1 day focused work)  
-**Next phase:** Execute per wave order, then proceed to Phase 2 planning
+**Estimated:** 4-6 hours  
+**Next:** Execute plan, then Phase 2
