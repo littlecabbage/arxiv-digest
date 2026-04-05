@@ -12,6 +12,8 @@ import structlog
 
 from src.arxiv.client import ArxivClient
 from src.arxiv.parser import ArxivParser
+from src.llm.client import LLMClient, generate_summary
+from src.output.formatter import format_digest
 
 logger = structlog.get_logger()
 
@@ -74,6 +76,41 @@ def search(
     asyncio.run(_search_async(query, days, max_results, output, skip_withdrawn, verbose))
 
 
+@main.command()
+@click.option(
+    "-q",
+    "--query",
+    required=True,
+    help="Search query (e.g., 'machine learning')",
+)
+@click.option(
+    "-m",
+    "--max",
+    "max_results",
+    default=5,
+    type=int,
+    help="Maximum papers to summarize (default: 5)",
+)
+@click.option(
+    "-o",
+    "--output",
+    type=click.Path(dir_okay=False, writable=True),
+    help="Save Markdown digest to file",
+)
+@click.option(
+    "--model",
+    help="Override LLM model",
+)
+def digest(
+    query: str,
+    max_results: int,
+    output: str | None,
+    model: str | None,
+) -> None:
+    """Generate LLM summaries for arXiv papers."""
+    asyncio.run(_digest_async(query, max_results, output, model))
+
+
 async def _search_async(
     query: str,
     days: int,
@@ -85,15 +122,13 @@ async def _search_async(
     """Async implementation of search command."""
     start_time = time.time()
 
-    # Configure logging
     structlog.configure(
         wrapper_class=structlog.make_filtering_bound_logger(
-            -1 if verbose else 20  # DEBUG if verbose, INFO otherwise
+            -1 if verbose else 20,
         ),
     )
 
     try:
-        # Validate inputs
         if max_results <= 0:
             click.echo("Error: --max must be positive", err=True)
             raise SystemExit(1)
@@ -108,7 +143,6 @@ async def _search_async(
 
         papers = await client.search_all(query, max_results=max_results)
 
-        # Filter withdrawn if requested
         if skip_withdrawn:
             original_count = len(papers)
             papers = [p for p in papers if not p.is_withdrawn]
@@ -117,7 +151,6 @@ async def _search_async(
 
         elapsed = time.time() - start_time
 
-        # Display results
         click.echo(f"\n{'=' * 60}")
         click.echo(f"Found {len(papers)} paper(s) in {elapsed:.1f} seconds")
         click.echo(f"{'=' * 60}\n")
@@ -130,19 +163,11 @@ async def _search_async(
             _display_paper(paper)
             click.echo()
 
-        # Save to file if requested
         if output:
             output_path = Path(output)
             output_path.parent.mkdir(parents=True, exist_ok=True)
-
             with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(
-                    [p.to_dict() for p in papers],
-                    f,
-                    indent=2,
-                    ensure_ascii=False,
-                )
-
+                json.dump([p.to_dict() for p in papers], f, indent=2, ensure_ascii=False)
             click.echo(f"\nSaved to {output}")
 
     except RuntimeError as e:
@@ -153,6 +178,73 @@ async def _search_async(
         click.echo(f"Unexpected error: {e}", err=True)
         logger.exception("unexpected_error")
         raise SystemExit(1) from e
+
+
+async def _digest_async(
+    query: str,
+    max_results: int,
+    output: str | None,
+    model: str | None,
+) -> None:
+    """Generate LLM summaries for papers."""
+    start_time = time.time()
+
+    try:
+        if max_results <= 0:
+            click.echo("Error: --max must be positive", err=True)
+            raise SystemExit(1)
+
+        llm = LLMClient()
+        if model:
+            llm.config.model = model
+
+        arxiv = ArxivClient()
+
+        click.echo(f"Fetching papers for: {query}")
+        click.echo(f"Using model: {llm.config.model}\n")
+
+        papers = await arxiv.search_all(query, max_results=max_results)
+        papers = [p for p in papers if not p.is_withdrawn]
+
+        if not papers:
+            click.echo("No papers found.")
+            return
+
+        click.echo(f"Found {len(papers)} papers. Generating summaries...\n")
+
+        results = []
+        total_cost = 0.0
+
+        for i, paper in enumerate(papers, 1):
+            click.echo(f"[{i}/{len(papers)}] {paper.title[:50]}...")
+            paper_dict = paper.to_dict()
+
+            try:
+                summary, confidence = await generate_summary(paper_dict, llm)
+            except Exception as e:
+                click.echo(f"  Warning: {e}")
+                summary = paper.abstract[:200] + "..." if paper.abstract else "No abstract available."
+                confidence = 0.0
+
+            results.append({**paper_dict, "summary": summary, "confidence": confidence})
+
+        digest_md = format_digest(results, query, total_cost)
+
+        if output:
+            Path(output).write_text(digest_md, encoding="utf-8")
+            click.echo(f"\nSaved to {output}")
+        else:
+            click.echo(digest_md)
+
+        elapsed = time.time() - start_time
+        click.echo(f"\nCompleted in {elapsed:.1f}s")
+
+    except RuntimeError as e:
+        click.echo(f"Error: {e}", err=True)
+        raise SystemExit(1)
+    except Exception as e:
+        click.echo(f"Unexpected error: {e}", err=True)
+        raise SystemExit(1)
 
 
 def _display_paper(paper) -> None:
