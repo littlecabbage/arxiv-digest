@@ -1,0 +1,2 @@
+[console_scripts]
+arxiv-digest = src.cli:main
