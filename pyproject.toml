@@ -13,6 +13,8 @@ dependencies = [
     "aiohttp>=3.9",
     "structlog>=23.0",
     "yagmail>=0.15",
+    "python-dotenv>=1.0",
+    "rapidfuzz>=3.0",
 ]
 
 [project.optional-dependencies]

@@ -12,7 +12,9 @@ import structlog
 
 from src.arxiv.client import ArxivClient
 from src.arxiv.parser import ArxivParser
-from src.llm.client import LLMClient, generate_summary
+from src.config import LLMConfig
+from src.config import LLMConfig
+from src.llm.client import LLMClient, generate_summaries_concurrent
 from src.output.formatter import format_digest
 
 logger = structlog.get_logger()
@@ -101,14 +103,22 @@ def search(
     "--model",
     help="Override LLM model",
 )
+@click.option(
+    "-l",
+    "--language",
+    type=click.Choice(["zh", "en"]),
+    default=None,
+    help="Summary language (zh=Chinese, en=English)",
+)
 def digest(
     query: str,
     max_results: int,
     output: str | None,
     model: str | None,
+    language: str | None,
 ) -> None:
     """Generate LLM summaries for arXiv papers."""
-    asyncio.run(_digest_async(query, max_results, output, model))
+    asyncio.run(_digest_async(query, max_results, output, model, language))
 
 
 async def _search_async(
@@ -185,6 +195,7 @@ async def _digest_async(
     max_results: int,
     output: str | None,
     model: str | None,
+    language: str | None,
 ) -> None:
     """Generate LLM summaries for papers."""
     start_time = time.time()
@@ -194,14 +205,19 @@ async def _digest_async(
             click.echo("Error: --max must be positive", err=True)
             raise SystemExit(1)
 
-        llm = LLMClient()
+        config = LLMConfig()
         if model:
-            llm.config.model = model
+            config.model = model
+        if language is not None:
+            config.summary_language = language
 
+        llm = LLMClient(config)
         arxiv = ArxivClient()
 
+        language_name = config.ALLOWED_LANGUAGES.get(config.summary_language, config.summary_language)
         click.echo(f"Fetching papers for: {query}")
-        click.echo(f"Using model: {llm.config.model}\n")
+        click.echo(f"Using model: {config.model} (budget: ${config.max_cost_per_paper:.4f}/paper)")
+        click.echo(f"Summary language: {language_name}")
 
         papers = await arxiv.search_all(query, max_results=max_results)
         papers = [p for p in papers if not p.is_withdrawn]
@@ -210,25 +226,16 @@ async def _digest_async(
             click.echo("No papers found.")
             return
 
-        click.echo(f"Found {len(papers)} papers. Generating summaries...\n")
+        click.echo(f"Found {len(papers)} papers. Generating summaries (concurrent, max {config.max_concurrent})...\n")
 
-        results = []
-        total_cost = 0.0
+        paper_dicts = [p.to_dict() for p in papers]
+        results = await generate_summaries_concurrent(paper_dicts, llm)
 
-        for i, paper in enumerate(papers, 1):
-            click.echo(f"[{i}/{len(papers)}] {paper.title[:50]}...")
-            paper_dict = paper.to_dict()
+        for r in results:
+            status = click.style("✓", fg="green") if r.confidence >= 0.8 else click.style("⚠", fg="yellow")
+            click.echo(f"  {status} {r.title[:60]}... (${r.usage.cost:.6f})")
 
-            try:
-                summary, confidence = await generate_summary(paper_dict, llm)
-            except Exception as e:
-                click.echo(f"  Warning: {e}")
-                summary = paper.abstract[:200] + "..." if paper.abstract else "No abstract available."
-                confidence = 0.0
-
-            results.append({**paper_dict, "summary": summary, "confidence": confidence})
-
-        digest_md = format_digest(results, query, total_cost)
+        digest_md = format_digest(results, query)
 
         if output:
             Path(output).write_text(digest_md, encoding="utf-8")
@@ -237,7 +244,8 @@ async def _digest_async(
             click.echo(digest_md)
 
         elapsed = time.time() - start_time
-        click.echo(f"\nCompleted in {elapsed:.1f}s")
+        total_cost = sum(r.usage.cost for r in results)
+        click.echo(f"\nCompleted in {elapsed:.1f}s | Total cost: ${total_cost:.4f}")
 
     except RuntimeError as e:
         click.echo(f"Error: {e}", err=True)

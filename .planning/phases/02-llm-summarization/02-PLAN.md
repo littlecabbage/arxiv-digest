@@ -14,11 +14,12 @@
 wave: 1
 depends_on: []
 files_modified:
+  - src/llm/__init__.py
   - src/llm/client.py
-  - src/commands/digest.py
-  - src/commands/search.py
-  - src/config.py
-  - pyproject.toml
+  - src/output/__init__.py
+  - src/output/formatter.py
+  - src/cli.py
+  - tests/test_phase2_llm.py
 autonomous: true
 requirements_addressed:
   - FUNC-009
