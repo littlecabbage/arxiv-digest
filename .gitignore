@@ -38,6 +38,19 @@ Thumbs.db
 # Reports / output
 reports/
 *.digest.md
+digest.md
 
 # Logs
 *.log
+
+# Test outputs
+/tmp/
+*.heapsnapshot
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# mypy
+.mypy_cache/
